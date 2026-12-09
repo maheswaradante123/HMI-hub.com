@@ -43,7 +43,8 @@ begin
   assert (select count(*) from public.cash_journals) = 3, 'purchasing bisa lihat';
   assert pg_temp.err(format($q$select public.save_doc('JCP', %L, jsonb_build_object('notes','x'))$q$, v_j)) = '42501', 'purchasing tidak boleh ubah';
   perform pg_temp.u(mkt);
-  assert (select count(*) from public.cash_journals) = 0, 'marketing tidak melihat';
+  assert (select count(*) from public.cash_journals) = 3, 'marketing bisa lihat (sejak 0044), hanya lihat';
+  assert pg_temp.err(format($q$select public.save_doc('JCP', %L, jsonb_build_object('notes','x'))$q$, v_j)) = '42501', 'marketing tidak boleh ubah';
 
   -- alur: accounting mengajukan; hanya Owner yang ACC
   perform pg_temp.u(acc);

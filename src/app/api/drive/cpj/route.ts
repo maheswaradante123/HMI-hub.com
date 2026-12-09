@@ -8,6 +8,7 @@ export const dynamic = "force-dynamic";
 export async function GET(req: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Sesi berakhir. Masuk lagi." }, { status: 401 });
+  if (!session.can("cpj_journal", "view")) return NextResponse.json({ error: "Anda tidak memiliki izin melihat CPJ." }, { status: 403 });
   const sp = new URL(req.url).searchParams;
   try {
     return NextResponse.json({ folders: await cpjOverview(await accessToken(), { number: sp.get("number"), date: sp.get("date") }) });

@@ -14,8 +14,8 @@ export function completeness(files: FolderFile[]) {
 }
 
 // Kelengkapan dokumen satu item CPJ: PO, Surat Jalan, Invoice, Bukti Penerimaan, Bukti Transfer. Tiap jenis punya unggahan sendiri.
-export function CpjDocs({ number, date, item, proof, files, blocked, onProof, onChanged }: {
-  number: string; date: string; item: string; proof: string; files: FolderFile[]; blocked?: string;
+export function CpjDocs({ number, date, item, proof, files, blocked, noReplace, onProof, onChanged }: {
+  number: string; date: string; item: string; proof: string; files: FolderFile[]; blocked?: string; noReplace?: boolean;
   onProof: (link: string) => void; onChanged: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -29,7 +29,7 @@ export function CpjDocs({ number, date, item, proof, files, blocked, onProof, on
   async function pick(type: string, list: FileList | null) {
     const chosen = list ? Array.from(list) : [];
     if (!chosen.length) return;
-    if (legacy && !confirm("Kolom Bukti saat ini berisi tautan lama (di luar HMI Hub). Mengunggah akan menggantinya dengan folder baru di HMI Hub. Lanjutkan?")) {
+    if (legacy && !confirm(noReplace ? "Kolom Bukti baris ini berisi tautan lama (di luar HMI Hub) dan tidak bisa Anda ganti. Berkas tetap diunggah ke folder HMI Hub, tetapi belum tertaut di jurnal sampai Accounting menggantinya. Lanjutkan?" : "Kolom Bukti saat ini berisi tautan lama (di luar HMI Hub). Mengunggah akan menggantinya dengan folder baru di HMI Hub. Lanjutkan?")) {
       const el = inputs.current[type]; if (el) el.value = "";
       return;
     }

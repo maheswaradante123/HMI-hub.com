@@ -82,6 +82,19 @@ export async function saveJcpDocs(id: string, _prev: DocFormState, formData: For
   redirect(`/d/jcp/${id}?ok=disimpan`);
 }
 
+// Mengisi tautan folder bukti satu baris CPJ setelah file terunggah. Dipakai peran yang hanya boleh mengunggah dokumen.
+export async function attachJcpProof(id: string, lineNo: number, link: string): Promise<{ proof?: string; error?: string }> {
+  const session = await getSession();
+  if (!session) return { error: "Sesi berakhir. Masuk lagi lalu coba unggah ulang." };
+  if (!UUID.test(id) || !Number.isInteger(lineNo) || lineNo < 1) return { error: "Baris tidak valid." };
+  if (!session.can("cpj_docs", "create") && !session.can("cpj_journal", "edit")) return { error: "Anda tidak memiliki izin untuk mengunggah dokumen CPJ." };
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("jcp_attach_proof", { p_id: id, p_line_no: lineNo, p_proof: link });
+  if (error) return { error: dbMessage(error) };
+  revalidatePath(`/d/jcp/${id}`);
+  return { proof: String(data ?? link) };
+}
+
 // Penimbangan Karkas: item diketik bebas + kategori. Item yang belum ada di master dibuat otomatis, lalu dokumen disimpan
 // sebagai draf, atau langsung difinalkan (stok masuk) bila tombol "Finalisasi & masuk stok" yang ditekan.
 export async function saveCw(id: string, _prev: DocFormState, formData: FormData): Promise<DocFormState> {

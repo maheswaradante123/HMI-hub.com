@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useActionState, useEffect, useState } from "react";
 import { CpjDocs, folderIdOf } from "@/components/cpj-docs";
 import { PettyDetails } from "@/components/petty-details";
-import { saveJcpDocs, type DocFormState } from "@/app/(app)/d/actions";
+import { attachJcpProof, saveJcpDocs, type DocFormState } from "@/app/(app)/d/actions";
 import { fmtDate, fmtRupiah } from "@/lib/docs/format";
 import { JCP_FLAG_BG, JCP_FLAGS, isPettyLine, parseDetails, planAmount, realAmount, type JcpDetail } from "@/lib/docs/jcp";
 import type { FolderFile } from "@/lib/drive/types";
@@ -16,8 +16,8 @@ type Line = {
 type State = { proof: string; details: JcpDetail[] };
 const inp = "w-full rounded-md border-2 border-line bg-white px-2 py-2 text-base";
 
-export function JcpDocsForm({ id, number, journalDate, status, lines, cancelHref }: {
-  id: string; number: string; journalDate: string; status: string; lines: Line[]; cancelHref: string;
+export function JcpDocsForm({ id, number, journalDate, status, lines, cancelHref, uploadOnly = false }: {
+  id: string; number: string; journalDate: string; status: string; lines: Line[]; cancelHref: string; uploadOnly?: boolean;
 }) {
   const [state, action, pending] = useActionState<DocFormState, FormData>(saveJcpDocs.bind(null, id), {});
   const [rows, setRows] = useState<State[]>(() => lines.map((l) => ({ proof: l.proof, details: parseDetails(l.details) })));
@@ -33,6 +33,18 @@ export function JcpDocsForm({ id, number, journalDate, status, lines, cancelHref
     return () => { off = true; };
   }, [number, journalDate, tick]);
   const set = (i: number, patch: Partial<State>) => setRows((r) => r.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  const [upErr, setUpErr] = useState("");
+  // Peran khusus unggah: tautan folder dicatat langsung (tanpa tombol Simpan) lewat fungsi yang hanya mengisi Bukti yang masih kosong.
+  async function recordProof(i: number, line_no: number, link: string) {
+    if (!uploadOnly) { set(i, { proof: link }); return; }
+    setUpErr("");
+    const r = await attachJcpProof(id, line_no, link);
+    if (r.error) setUpErr(r.error);
+    else {
+      set(i, { proof: r.proof ?? link });
+      if (r.proof && r.proof !== link) setUpErr("Baris ini sudah punya folder bukti lain di luar HMI Hub. Berkas sudah diunggah ke folder HMI Hub tetapi belum tertaut di jurnal; beri tahu Accounting.");
+    }
+  }
   const flagLabel = Object.fromEntries(JCP_FLAGS.map((f) => [f.value, f.label]));
   const done = status === "REALIZED";
   const payload = JSON.stringify({ lines: lines.map((l, i) => ({ line_no: l.line_no, proof: rows[i].proof, details: isPettyLine(l.description) ? JSON.stringify(rows[i].details) : "" })) });
@@ -59,18 +71,19 @@ export function JcpDocsForm({ id, number, journalDate, status, lines, cancelHref
                 <div>
                   <label className="mb-1 block text-sm font-semibold uppercase tracking-wide text-muted" htmlFor={`pf-${l.line_no}`}>Bukti (folder Drive){petty ? " — untuk Petty Cash, dokumen ada di tiap rincian" : ""}</label>
                   <div className="flex items-start gap-1">
-                    <input id={`pf-${l.line_no}`} className={inp} value={rows[i].proof} onChange={(e) => set(i, { proof: e.target.value })} />
+                    <input id={`pf-${l.line_no}`} className={inp} value={rows[i].proof} readOnly={uploadOnly} onChange={(e) => set(i, { proof: e.target.value })} />
                     {/^https?:\/\//.test(rows[i].proof) && <a href={rows[i].proof} target="_blank" rel="noreferrer" aria-label={`Buka folder bukti ${l.line_no}`} title="Buka folder bukti" className="px-1 pt-2 text-brand">↗</a>}
                   </div>
                 </div>
                 {!petty && (
                   <div className="pt-6">
                     <CpjDocs number={number} date={journalDate} item={l.description} proof={rows[i].proof} files={overview[folderIdOf(rows[i].proof)] ?? []}
-                      blocked={!l.description.trim() ? "Deskripsi kosong." : undefined} onProof={(link) => set(i, { proof: link })} onChanged={loadOverview} />
+                      blocked={!l.description.trim() ? "Deskripsi kosong." : undefined} noReplace={uploadOnly} onProof={(link) => { void recordProof(i, l.line_no, link); }} onChanged={loadOverview} />
                   </div>
                 )}
               </div>
-              {petty && (
+              {petty && uploadOnly && <p className="mt-3 rounded-md bg-warn-bg px-3 py-2 text-sm">Dokumen rincian Petty Cash dilengkapi oleh Accounting.</p>}
+              {petty && !uploadOnly && (
                 <div className="mt-4">
                   <PettyDetails no={l.line_no} description={l.description} defaultDate={l.trans_date} target={realAmount(num, true) ?? 0} list={rows[i].details}
                     onChange={(list) => set(i, { details: list })} number={number} jd={journalDate} overview={overview} onChanged={loadOverview} hardRule={!done} />
@@ -80,10 +93,10 @@ export function JcpDocsForm({ id, number, journalDate, status, lines, cancelHref
           );
         })}
       </ul>
-      {state.error && <p role="alert" className="mt-4 rounded-md bg-danger-bg px-4 py-3 text-lg text-danger">{state.error}</p>}
+      {(state.error || upErr) && <p role="alert" className="mt-4 rounded-md bg-danger-bg px-4 py-3 text-lg text-danger">{state.error || upErr}</p>}
       <div className="mt-6 flex gap-3">
-        <button type="submit" disabled={pending} className="rounded-md bg-brand px-8 py-3 text-lg font-semibold text-white hover:bg-brand-dark disabled:opacity-60">{pending ? "Menyimpan..." : "Simpan dokumen"}</button>
-        <Link href={cancelHref} className="rounded-md border-2 border-line px-8 py-3 text-lg font-semibold hover:bg-background">Batal</Link>
+        {!uploadOnly && <button type="submit" disabled={pending} className="rounded-md bg-brand px-8 py-3 text-lg font-semibold text-white hover:bg-brand-dark disabled:opacity-60">{pending ? "Menyimpan..." : "Simpan dokumen"}</button>}
+        <Link href={cancelHref} className="rounded-md border-2 border-line px-8 py-3 text-lg font-semibold hover:bg-background">{uploadOnly ? "Selesai" : "Batal"}</Link>
       </div>
     </form>
   );

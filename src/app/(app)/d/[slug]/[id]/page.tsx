@@ -409,8 +409,8 @@ export default async function DocDetailPage({
 
       <div className="no-print mt-8 flex flex-wrap gap-3">
         {canEdit && <Link href={`/d/${slug}/${id}/ubah`} className="rounded-md border-2 border-brand px-5 py-2.5 text-lg font-semibold text-brand hover:bg-background">{status === "ACC" ? "Isi realisasi" : "Ubah draf"}</Link>}
-        {slug === "jcp" && status !== "VOID" && session.can("cpj_journal", "edit") && (
-          <Link href={`/d/jcp/${id}/dokumen`} className="rounded-md border-2 border-brand px-5 py-2.5 text-lg font-semibold text-brand hover:bg-background">Lengkapi dokumen</Link>
+        {slug === "jcp" && status !== "VOID" && (session.can("cpj_journal", "edit") || session.can("cpj_docs", "create")) && (
+          <Link href={`/d/jcp/${id}/dokumen`} className="rounded-md border-2 border-brand px-5 py-2.5 text-lg font-semibold text-brand hover:bg-background">{session.can("cpj_journal", "edit") ? "Lengkapi dokumen" : "Unggah dokumen"}</Link>
         )}
         {next.map((n) => <Link key={n.label} href={n.href(id)} className="rounded-md border-2 border-brand px-5 py-2.5 text-lg font-semibold text-brand hover:bg-background">{n.label}</Link>)}
         <PrintButton />

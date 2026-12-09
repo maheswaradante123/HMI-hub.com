@@ -19,6 +19,7 @@ export async function POST(req: Request) {
     const p = area === "CPJ" && f ? cpjFolderPath(f) : null;
     if (!p) return NextResponse.json({ error: "Nomor CPJ, tanggal jurnal, atau nama item belum lengkap. Simpan dokumen dan isi Description dulu." }, { status: 400 });
     path = p;
+    if (!session.can("cpj_docs", "create") && !session.can("cpj_journal", "edit")) return NextResponse.json({ error: "Anda tidak memiliki izin untuk mengunggah dokumen CPJ." }, { status: 403 });
     if (!isDocType(body?.docType)) return NextResponse.json({ error: "Pilih jenis berkas dulu (PO, Surat Jalan, Invoice, dst)." }, { status: 400 });
   }
   const docType = body?.folder !== undefined && isDocType(body?.docType) ? body.docType : undefined;

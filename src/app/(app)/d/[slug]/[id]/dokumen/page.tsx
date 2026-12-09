@@ -12,7 +12,9 @@ export default async function JcpDocsPage({ params }: { params: Promise<{ slug: 
   const { slug, id } = await params;
   if (slug !== "jcp" || !UUID.test(id)) notFound();
   const session = await requireSession();
-  if (!session.can("cpj_journal", "edit")) return <Forbidden roleName={session.roleName} what="pelengkapan dokumen CPJ" />;
+  const canEdit = session.can("cpj_journal", "edit");
+  const uploadOnly = !canEdit && session.can("cpj_journal", "view") && session.can("cpj_docs", "create");
+  if (!canEdit && !uploadOnly) return <Forbidden roleName={session.roleName} what="pelengkapan dokumen CPJ" />;
 
   const supabase = await createClient();
   const { data } = await supabase.from("cash_journals").select("id, doc_number, journal_date, status, cash_journal_lines(*)").eq("id", id).is("deleted_at", null).maybeSingle();
@@ -34,10 +36,14 @@ export default async function JcpDocsPage({ params }: { params: Promise<{ slug: 
   }));
   return (
     <div className="max-w-[1500px]">
-      <p className="text-sm text-muted"><Link href="/d/jcp" className="underline">Cash Payment Journal</Link> › <Link href={`/d/jcp/${id}`} className="underline">{doc.doc_number}</Link> › Lengkapi dokumen</p>
-      <h1 className="mb-2 mt-1 text-3xl font-bold">Lengkapi dokumen {doc.doc_number}</h1>
-      <p className="mb-6 max-w-3xl text-muted">Tambah atau revisi dokumen pendukung dan rincian Petty Cash untuk jurnal ini. Angka rencana dan realisasi tidak berubah di sini. File langsung tersimpan di Google Drive saat diunggah; tekan Simpan supaya tautan foldernya tercatat di jurnal.</p>
-      <JcpDocsForm id={id} number={doc.doc_number} journalDate={doc.journal_date} status={doc.status} lines={lines} cancelHref={`/d/jcp/${id}`} />
+      <p className="text-sm text-muted"><Link href="/d/jcp" className="underline">Cash Payment Journal</Link> › <Link href={`/d/jcp/${id}`} className="underline">{doc.doc_number}</Link> › {uploadOnly ? "Unggah dokumen" : "Lengkapi dokumen"}</p>
+      <h1 className="mb-2 mt-1 text-3xl font-bold">{uploadOnly ? "Unggah dokumen" : "Lengkapi dokumen"} {doc.doc_number}</h1>
+      {uploadOnly ? (
+        <p className="mb-6 max-w-3xl text-muted">Klik tombol Dokumen pada baris yang dimaksud, lalu unggah PO, Surat Jalan, Invoice, Bukti Penerimaan, atau Bukti Transfer. File langsung tersimpan di Google Drive dan tercatat di jurnal. Anda tidak bisa mengubah isi jurnal, nominal, atau menghapus berkas dari sini.</p>
+      ) : (
+        <p className="mb-6 max-w-3xl text-muted">Tambah atau revisi dokumen pendukung dan rincian Petty Cash untuk jurnal ini. Angka rencana dan realisasi tidak berubah di sini. File langsung tersimpan di Google Drive saat diunggah; tekan Simpan supaya tautan foldernya tercatat di jurnal.</p>
+      )}
+      <JcpDocsForm id={id} number={doc.doc_number} journalDate={doc.journal_date} status={doc.status} lines={lines} cancelHref={`/d/jcp/${id}`} uploadOnly={uploadOnly} />
     </div>
   );
 }
