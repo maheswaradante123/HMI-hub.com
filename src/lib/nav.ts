@@ -42,6 +42,7 @@ export const NAV: NavGroup[] = [
       { slug: "crj", label: "CRJ lama (per penerimaan)", module: "crj", href: "/d/crj" },
       { slug: "pemasukan-toko", label: "Pemasukan Toko", module: "store_income", href: "/d/pmt" },
       { slug: "jcp", label: "Cash Payment Journal", module: "cpj_journal", href: "/d/jcp" },
+      { slug: "tagihan-supplier", label: "Tagihan Supplier", module: "supplier_invoice", href: "/tagihan-supplier" },
       { slug: "cpj", label: "Bayar per PR (CPJ lama)", module: "cpj", href: "/d/cpj" },
       { slug: "gaji", label: "Gaji", module: "salary", href: "/d/sal" },
     ],

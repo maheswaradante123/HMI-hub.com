@@ -189,6 +189,8 @@ select pg_temp.gq('MARKETING','cpj_journal','{view}');
 select pg_temp.gq('MARKETING','cpj_docs','{create}');
 select pg_temp.gq('PURCHASING','cpj_docs','{create}');
 select pg_temp.gq('ACCOUNTING','cpj_docs','{create}');
+select pg_temp.gq('ACCOUNTING','supplier_invoice','{view,create,edit,delete,export}');
+select pg_temp.gq('PURCHASING','supplier_invoice','{view,create}');
 
 -- ===============================================================
 -- Seed Phase 4: master data dummy
