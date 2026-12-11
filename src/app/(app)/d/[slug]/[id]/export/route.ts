@@ -11,7 +11,7 @@ import { buatCpjXlsx } from "@/lib/export/jcp-xlsx.mjs";
 import { buatApPdf } from "@/lib/export/ap-pdf.mjs";
 import { buatApXlsx } from "@/lib/export/ap-xlsx.mjs";
 import { apTotals } from "@/lib/docs/ap";
-import { jcpPrintNumber, jcpTotals, planAmount, realAmount } from "@/lib/docs/jcp";
+import { isPettyLine, jcpPrintNumber, jcpTotals, parseDetails, planAmount, realAmount } from "@/lib/docs/jcp";
 import { buatPackingListPdf, buatPackingListXlsx } from "@/lib/export/pl-pdf.mjs";
 import { buatSuratJalanPdf, buatSuratJalanXlsx } from "@/lib/export/do-pdf.mjs";
 import { buatRoPdf } from "@/lib/export/ro-pdf.mjs";
@@ -169,14 +169,21 @@ async function handle(req: Request, { params }: { params: Promise<{ slug: string
   if (slug === "jcp") {
     const { data: j } = await supabase
       .from("cash_journals")
-      .select("doc_number, journal_date, status, initiator_name, initiator_title, approver_name, approver_title, pay_note, notes, cash_journal_lines(line_no, trans_date, ac, code, description, price, qty, unit, flag, real_price, real_qty, proof)")
+      .select("doc_number, journal_date, status, initiator_name, initiator_title, approver_name, approver_title, pay_note, notes, cash_journal_lines(line_no, trans_date, ac, code, description, price, qty, unit, flag, real_price, real_qty, proof, details)")
       .eq("id", id).is("deleted_at", null).maybeSingle();
     if (!j) return NextResponse.json({ error: "Jurnal tidak ditemukan." }, { status: 404 });
-    type JL = { line_no: number; trans_date: string | null; ac: string | null; code: string | null; description: string; price: number; qty: number; unit: string | null; flag: string; real_price: number | null; real_qty: number | null; proof: string | null };
+    type JL = { line_no: number; trans_date: string | null; ac: string | null; code: string | null; description: string; price: number; qty: number; unit: string | null; flag: string; real_price: number | null; real_qty: number | null; proof: string | null; details: unknown };
     const ls = [...((j.cash_journal_lines as unknown as JL[]) ?? [])].sort((a, b) => a.line_no - b.line_no);
     const nums = ls.map((l) => ({ price: Number(l.price), qty: Number(l.qty), flag: l.flag, real_price: l.real_price === null ? null : Number(l.real_price), real_qty: l.real_qty === null ? null : Number(l.real_qty) }));
+    // Rincian Petty Cash: ikut tercetak (PDF halaman tambahan, Excel sheet tambahan) untuk baris Petty Cash yang punya rincian.
+    const jumlahRincian = (a: string) => Number(a.replace(/\./g, "").replace(",", ".")) || 0;
+    const petty = ls.flatMap((l, i) => {
+      if (!isPettyLine(l.description) || ["REJECTED", "INCOMING"].includes(l.flag)) return [];
+      const rincian = parseDetails(l.details).map((d) => ({ no: d.no, tanggal: d.date, uraian: d.text, jumlah: jumlahRincian(d.amount), bukti: /^https?:\/\//.test(d.proof) ? d.proof : "" }));
+      return rincian.length ? [{ baris: i + 1, desc: l.description, realisasi: realAmount({ price: nums[i].price, qty: nums[i].qty, flag: l.flag, real_price: nums[i].real_price, real_qty: nums[i].real_qty }, true) ?? 0, rincian }] : [];
+    });
     const data = {
-      nomor: jcpPrintNumber(j.doc_number, j.status), tanggal: j.journal_date, status: j.status,
+      nomor: jcpPrintNumber(j.doc_number, j.status), tanggal: j.journal_date, status: j.status, petty,
       initiatorNama: j.initiator_name ?? "", initiatorJabatan: j.initiator_title ?? "", approverNama: j.approver_name ?? "", approverJabatan: j.approver_title ?? "",
       payNote: j.pay_note ?? "", note: j.notes ?? "", ttdInitiator: /arfan/i.test(j.initiator_name ?? ""),
       baris: ls.map((l, i) => ({ tanggal: l.trans_date, ac: l.ac ?? "", kode: l.code ?? "", desc: l.description, price: nums[i].price, qty: nums[i].qty, unit: l.unit ?? "", flag: l.flag, realPrice: nums[i].real_price, realQty: nums[i].real_qty, bukti: l.proof ?? "" })),

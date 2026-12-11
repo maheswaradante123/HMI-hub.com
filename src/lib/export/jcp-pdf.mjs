@@ -1,6 +1,6 @@
 // Pembuat PDF "Cash Payment Journal" (A4 portrait, tabel Excel diperkecil, font 4,23 pt). Posisi diukur dari contoh cpj.pdf (satuan pt).
 // Tinggi halaman bertambah bila baris banyak, sehingga ringkasan, legenda, dan kotak tanda tangan tetap satu halaman.
-import { PDFDocument, PDFName, rgb, degrees, pushGraphicsState, popGraphicsState, setGraphicsState } from "pdf-lib";
+import { PDFDocument, PDFName, PDFString, rgb, degrees, pushGraphicsState, popGraphicsState, setGraphicsState } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -167,5 +167,100 @@ export async function buatCpjPdf(d) {
   center(d.initiatorNama ?? "", bx[0], bx[1], r2 + 2.66); center(d.approverNama ?? "", bx[1], bx[2], r2 + 2.66);
   center(d.initiatorJabatan ?? "", bx[0], bx[1], r3 + 2.66, SZ, bold); center(d.approverJabatan ?? "", bx[1], bx[2], r3 + 2.66, SZ, bold);
 
+  if (d.petty?.length) halamanRincianPetty(pdf, { reg, bold, logo }, d);
   return Buffer.from(await pdf.save());
+}
+
+// Halaman tambahan: rincian tiap baris Petty Cash (digunakan untuk apa saja). Ukuran huruf normal (8 pt), bisa lebih dari satu halaman.
+function halamanRincianPetty(pdf, { reg, bold, logo }, d) {
+  const M = 50.2, CW = W - 2 * M, SZ2 = 8, LH = 10.5, PAD = 4;
+  const COLS = [{ w: 24, h: "No." }, { w: 70, h: "Tanggal" }, { w: CW - 24 - 70 - 92 - 84, h: "Digunakan untuk" }, { w: 92, h: "Jumlah" }, { w: 84, h: "Dokumen" }];
+  const GREY = rgb(0.7176, 0.7176, 0.7176), LINK = rgb(0.02, 0.39, 0.76);
+  let page, y;
+  const wd = (s, size = SZ2, f = reg) => f.widthOfTextAtSize(s, size);
+  const txt = (s, x, base, size = SZ2, f = reg, color = BLACK) => s !== "" && page.drawText(s, { x, y: H0 - base, size, font: f, color });
+  const line = (x0, x1, top) => page.drawLine({ start: { x: x0, y: H0 - top }, end: { x: x1, y: H0 - top }, thickness: 0.4, color: BLACK });
+  const vline = (x, t0, t1) => page.drawLine({ start: { x, y: H0 - t0 }, end: { x, y: H0 - t1 }, thickness: 0.4, color: BLACK });
+  const rectF = (x0, x1, t0, t1, c) => page.drawRectangle({ x: x0, y: H0 - t1, width: x1 - x0, height: t1 - t0, color: c });
+  const wrap = (s, maxW) => {
+    const out = [];
+    for (const para of String(s ?? "").split(/\r?\n/)) {
+      let cur = "";
+      for (const word of para.split(/\s+/).filter(Boolean)) {
+        let w = word;
+        while (wd(w) > maxW) { // kata yang lebih panjang dari kolom dipotong
+          let k = w.length; while (k > 1 && wd(w.slice(0, k)) > maxW) k--;
+          if (cur) { out.push(cur); cur = ""; }
+          out.push(w.slice(0, k)); w = w.slice(k);
+        }
+        const t = cur ? `${cur} ${w}` : w;
+        if (wd(t) <= maxW) cur = t; else { out.push(cur); cur = w; }
+      }
+      out.push(cur);
+    }
+    return out.length ? out : [""];
+  };
+  const newPage = () => {
+    page = pdf.addPage([W, H0]);
+    rectF(M, W - M, 53.66, 60.01, BLACK);
+    txt("PT. HARMONI MITRA INOVINDO", 181.69, 53.66 + 4.9, 3.85, reg, WHITE);
+    txt("RINCIAN PETTY CASH", M + 1, 90, 12, bold);
+    page.drawImage(logo, { x: 260.52, y: H0 - (68.66 + 17.6), width: 29.13, height: 17.6 });
+    txt("No", M + 1, 112, 8); txt(":", M + 30, 112, 8); txt(d.nomor, M + 40, 112, 8, bold);
+    txt("Date", M + 1, 124, 8, bold); txt(":", M + 30, 124, 8, bold); txt(tglPanjangCpj(d.tanggal), M + 40, 124, 8, bold);
+    y = 146;
+  };
+  const urlAnnot = (x0, x1, t0, t1, url) => {
+    const a = pdf.context.register(pdf.context.obj({ Type: "Annot", Subtype: "Link", Rect: [x0, H0 - t1, x1, H0 - t0], Border: [0, 0, 0], A: { Type: "Action", S: "URI", URI: PDFString.of(url) } }));
+    page.node.addAnnot(a);
+  };
+  const header = () => {
+    rectF(M, W - M, y, y + 14, GREY);
+    let x = M;
+    COLS.forEach((c, i) => { const w = wd(c.h, SZ2, bold); txt(c.h, i === 3 ? x + c.w - PAD - w : x + (c.w - w) / 2, y + 10, SZ2, bold); x += c.w; });
+    line(M, W - M, y); line(M, W - M, y + 14);
+    let xv = M; vline(xv, y, y + 14); COLS.forEach((c) => { xv += c.w; vline(xv, y, y + 14); });
+    y += 14;
+  };
+  newPage();
+  for (const p of d.petty) {
+    if (y + 70 > H0 - 50) newPage();
+    const head = `Baris ${p.baris}: ${p.desc}`;
+    txt(head, M, y + 8, 10, bold); y += 16;
+    header();
+    p.rincian.forEach((x, k) => {
+      const lines = wrap(x.uraian, COLS[2].w - 2 * PAD);
+      const rh = Math.max(15, lines.length * LH + 5);
+      if (y + rh > H0 - 50) { newPage(); header(); }
+      const cx = [M]; COLS.forEach((c) => cx.push(cx[cx.length - 1] + c.w));
+      const base = y + 10.5;
+      txt(String(k + 1), cx[0] + (COLS[0].w - wd(String(k + 1))) / 2, base);
+      const dt = x.tanggal ? tglPendekCpj(x.tanggal) : "";
+      txt(dt, cx[1] + (COLS[1].w - wd(dt)) / 2, base);
+      lines.forEach((ln, li) => txt(ln, cx[2] + PAD, base + li * LH));
+      const a = fmt(x.jumlah); txt(a, cx[4] - PAD - wd(a), base); txt("Rp", cx[3] + PAD, base);
+      if (x.bukti) {
+        const lab = "Buka folder", lw = wd(lab);
+        const lx = cx[4] + (COLS[4].w - lw) / 2;
+        txt(lab, lx, base, SZ2, reg, LINK); line(lx, lx + lw, y + 12.2);
+        urlAnnot(lx, lx + lw, y + 2, y + 13, x.bukti);
+      } else { const lab = "Belum ada"; txt(lab, cx[4] + (COLS[4].w - wd(lab)) / 2, base, SZ2, reg, rgb(0.5, 0.5, 0.5)); }
+      line(M, W - M, y + rh);
+      cx.forEach((xx) => vline(xx, y, y + rh));
+      y += rh;
+    });
+    const total = p.rincian.reduce((s, x) => s + Number(x.jumlah), 0);
+    const foot = (lab, v, color = BLACK) => {
+      if (y + 16 > H0 - 50) newPage();
+      rectF(M, W - M, y, y + 14, rgb(0.9529, 0.9529, 0.9529));
+      const w = wd(lab, SZ2, bold); txt(lab, M + COLS[0].w + COLS[1].w + COLS[2].w - PAD - w, y + 10, SZ2, bold, color);
+      const s = fmt(v); txt(s, W - M - COLS[4].w - PAD - wd(s, SZ2, bold), y + 10, SZ2, bold, color); txt("Rp", W - M - COLS[4].w - COLS[3].w + PAD, y + 10, SZ2, bold, color);
+      line(M, W - M, y + 14); vline(M, y, y + 14); vline(W - M - COLS[4].w, y, y + 14); vline(W - M - COLS[4].w - COLS[3].w, y, y + 14); vline(W - M, y, y + 14);
+      y += 14;
+    };
+    foot("Total rincian", total);
+    foot("Realisasi baris ini", p.realisasi);
+    if (Math.round(total) !== Math.round(p.realisasi)) foot("Selisih", Math.abs(p.realisasi - total), rgb(0.8, 0.1, 0.1));
+    y += 22;
+  }
 }

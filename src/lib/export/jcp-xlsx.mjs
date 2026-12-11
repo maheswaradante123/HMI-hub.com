@@ -86,5 +86,48 @@ export async function buatCpjXlsx(d) {
   ws.getCell(y + 3, 1).value = d.initiatorJabatan ?? ""; ws.getCell(y + 3, 5).value = d.approverJabatan ?? "";
   ws.getCell(y + 3, 1).font = { bold: true }; ws.getCell(y + 3, 5).font = { bold: true };
   ws.getRow(y + 1).height = 40;
+  if (d.petty?.length) tambahRincianPetty(wb, d);
   return wb;
+}
+
+// Sheet kedua: rincian tiap baris Petty Cash (digunakan untuk apa saja), jumlah memakai rumus SUM.
+function tambahRincianPetty(wb, d) {
+  const ws = wb.addWorksheet("Rincian Petty Cash", { pageSetup: { orientation: "portrait", paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
+  ws.columns = [{ width: 6 }, { width: 16 }, { width: 50 }, { width: 18 }, { width: 18 }];
+  ws.getCell("A1").value = "RINCIAN PETTY CASH"; ws.getCell("A1").font = { bold: true, size: 14 };
+  ws.getCell("A2").value = "No :"; ws.getCell("B2").value = d.nomor; ws.getCell("B2").font = { bold: true };
+  ws.getCell("A3").value = "Date :"; ws.getCell("B3").value = tglPanjangCpj(d.tanggal); ws.getCell("B3").font = { bold: true };
+  let r = 5;
+  for (const p of d.petty) {
+    ws.mergeCells(r, 1, r, 3);
+    Object.assign(ws.getCell(r, 1), { value: `Baris ${p.baris}: ${p.desc}`, font: { bold: true, size: 12 } });
+    r++;
+    ["No.", "Tanggal", "Digunakan untuk", "Jumlah", "Dokumen"].forEach((t, i) => {
+      Object.assign(ws.getCell(r, i + 1), { value: t, font: { bold: true }, fill: fill(GREY), border: box, alignment: { horizontal: i === 3 ? "right" : "center", vertical: "middle" } });
+    });
+    r++;
+    const first = r;
+    for (const [k, x] of p.rincian.entries()) {
+      const set = (c, v, extra = {}) => Object.assign(ws.getCell(r, c), { value: v, border: box, ...extra });
+      set(1, k + 1, { alignment: { horizontal: "center", vertical: "top" } });
+      set(2, x.tanggal ? tglPendekCpj(x.tanggal) : "", { alignment: { horizontal: "center", vertical: "top" } });
+      set(3, x.uraian, { alignment: { wrapText: true, vertical: "top" } });
+      set(4, Number(x.jumlah), { numFmt: RP, alignment: { vertical: "top" } });
+      set(5, x.bukti ? { text: "Buka folder", hyperlink: x.bukti } : "Belum ada", { alignment: { horizontal: "center", vertical: "top" }, font: x.bukti ? { color: { argb: "FF0563C1" }, underline: true } : { color: { argb: "FF808080" } } });
+      r++;
+    }
+    const total = p.rincian.reduce((s, x) => s + Number(x.jumlah), 0);
+    const line = (lab, val, bold = true) => {
+      ws.mergeCells(r, 1, r, 3);
+      Object.assign(ws.getCell(r, 1), { value: lab, font: { bold: true, italic: true }, alignment: { horizontal: "right" }, fill: fill(GREY), border: box });
+      for (let c = 2; c <= 3; c++) { ws.getCell(r, c).fill = fill(GREY); ws.getCell(r, c).border = box; }
+      Object.assign(ws.getCell(r, 4), { value: val, numFmt: RP, font: { bold }, border: box });
+      r++;
+    };
+    line("Total rincian", { formula: `SUM(D${first}:D${r - 1})`, result: total });
+    const totalRow = r - 1;
+    line("Realisasi baris ini", p.realisasi);
+    line("Selisih", { formula: `D${r - 1}-D${totalRow}`, result: p.realisasi - total });
+    r += 2;
+  }
 }
